@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crank–Nicolson İnteraktif Çözücü</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --err: #dc2626;
+      --ok: #15803d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 2rem 1rem;
+      line-height: 1.5;
+    }
+    .sheet {
+      max-width: 1020px;
+      margin: 0 auto;
+    }
+    .panel, .masthead {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.5rem 1.75rem;
+      margin-bottom: 1.25rem;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+    .masthead {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+    .kicker {
+      margin: 0;
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--primary);
+    }
+    h1 { margin: 0.15rem 0 0.35rem; font-size: 1.85rem; }
+    h2 { margin: 0 0 1rem; font-size: 1.15rem; }
+    .lead { margin: 0; color: var(--muted); font-size: 0.95rem; }
+    .error-pill {
+      margin: 0;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      border-radius: 10px;
+      padding: 0.75rem 1.1rem;
+      text-align: right;
+    }
+    .error-pill span {
+      display: block;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+    .error-pill strong {
+      font-size: 1.15rem;
+      color: var(--err);
+      font-variant-numeric: tabular-nums;
+    }
+    /* Kontrol Paneli */
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      gap: 0.85rem;
+      align-items: end;
+    }
+    .field { display: flex; flex-direction: column; gap: 0.3rem; }
+    .field.wide { grid-column: span 2; }
+    @media (max-width: 600px) { .field.wide { grid-column: span 1; } }
+    label {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    input, select {
+      width: 100%;
+      padding: 0.5rem 0.65rem;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 0.92rem;
+      background: #f8fafc;
+      color: var(--text);
+    }
+    input:focus, select:focus {
+      outline: none;
+      border-color: var(--primary);
+      background: #fff;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+    .btn-solve {
+      padding: 0.58rem 1.1rem;
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn-solve:hover { background: var(--primary-hover); }
+    .warn-msg {
+      margin-top: 0.75rem;
+      font-size: 0.85rem;
+      color: #b45309;
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      padding: 0.5rem 0.75rem;
+      border-radius: 8px;
+      display: none;
+    }
+    /* İstatistik Kartları */
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+      gap: 0.75rem;
+      list-style: none;
+      padding: 0;
+      margin: 0 0 1.25rem;
+    }
+    .stats li {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.75rem 0.9rem;
+    }
+    .stats dl { margin: 0; }
+    .stats dt {
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+    .stats dd {
+      margin: 0.25rem 0 0;
+      font-size: 1rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    /* Tablo */
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-variant-numeric: tabular-nums;
+      font-size: 0.92rem;
+    }
+    th, td {
+      padding: 0.65rem 0.75rem;
+      border-bottom: 1px solid var(--border);
+      text-align: right;
+    }
+    th:first-child, td:first-child { text-align: left; }
+    th {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      color: var(--muted);
+      background: #f8fafc;
+    }
+    .err { color: var(--err); font-weight: 500; }
+    .zero { color: var(--ok); font-weight: 500; }
+    /* Grafikler */
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+      gap: 1rem;
+    }
+    .chart-card {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.75rem;
+    }
+    .chart-card h3 {
+      margin: 0 0 0.4rem;
+      font-size: 0.95rem;
+      text-align: center;
+      color: #334155;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1.1rem;
+      list-style: none;
+      padding: 0.75rem 0 0;
+      margin: 0;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .legend li { display: flex; align-items: center; gap: 0.4rem; }
+    .swatch { width: 16px; height: 3px; display: inline-block; border-radius: 2px; }
+    .swatch.t0 { background: #2563eb; }
+    .swatch.t1 { background: #ea580c; }
+    .swatch.t2 { background: #16a34a; }
+    .swatch.t3 { background: #dc2626; }
+    .swatch.exact { border-top: 2px dashed #0f172a; height: 0; }
+  </style>
+</head>
+<body>
+  <main class="sheet">
+    <header class="masthead">
+      <div>
+        <p class="kicker">Bir boyutlu ısı denklemi</p>
+        <h1>Crank–Nicolson</h1>
+        <p class="lead" id="eq-desc">
+          u(x, t) = e<sup>−π²αt</sup> sin(πx) + x. İç düğümler Thomas algoritması ile çözülür.
+        </p>
+      </div>
+      <p class="error-pill">
+        <span id="err-label">En büyük mutlak hata, t = 0.2</span>
+        <strong id="max-err-val">1.270882e-04</strong>
+      </p>
+    </header>
+
+    <!-- Parametre ve Denklem Seçim Paneli -->
+    <section class="panel">
+      <h2>Denklem ve Parametre Ayarları</h2>
+      <div class="controls-grid">
+        <div class="field wide">
+          <label for="preset">Denklem / Başlangıç Koşulu Seçimi</label>
+          <select id="preset">
+            <option value="linear_sin">1) u(x,0) = sin(πx/L) + x/L (Tam çözümlü, Sınır: 0 → 1)</option>
+            <option value="pure_sin">2) u(x,0) = sin(πx/L) (Tam çözümlü, Sınır: 0 → 0)</option>
+            <option value="double_sin">3) u(x,0) = sin(2πx/L) (Tam çözümlü, Sınır: 0 → 0)</option>
+            <option value="parabola">4) u(x,0) = 4x(L−x)/L² (Parabolik profil, Sınır: 0 → 0)</option>
+            <option value="custom_expr">5) Özel Başlangıç Koşulu (Aşağıya formül yaz)</option>
+          </select>
+        </div>
+        <div class="field wide" id="custom-box" style="display:none;">
+          <label for="custom-init">Özel u(x, 0) Formülü (x, L, pi, sin, cos, exp)</label>
+          <input type="text" id="custom-init" value="sin(pi * x / L) + 0.5 * sin(3 * pi * x / L)">
+        </div>
+        <div class="field">
+          <label for="inp-L">Uzunluk (L)</label>
+          <input type="number" id="inp-L" step="any" value="1">
+        </div>
+        <div class="field">
+          <label for="inp-T">Süre (T)</label>
+          <input type="number" id="inp-T" step="any" value="0.2">
+        </div>
+        <div class="field">
+          <label for="inp-alpha">Yayılım (alpha)</label>
+          <input type="number" id="inp-alpha" step="any" value="1">
+        </div>
+        <div class="field">
+          <label for="inp-nx">Uzay Adımı (nx)</label>
+          <input type="number" id="inp-nx" min="4" max="400" step="1" value="40">
+        </div>
+        <div class="field">
+          <label for="inp-nt">Zaman Adımı (nt)</label>
+          <input type="number" id="inp-nt" min="4" max="1000" step="1" value="80">
+        </div>
+        <div class="field">
+          <label for="inp-bcL">Sol Sınır u(0, t)</label>
+          <input type="number" id="inp-bcL" step="any" value="0">
+        </div>
+        <div class="field">
+          <label for="inp-bcR">Sağ Sınır u(L, t)</label>
+          <input type="number" id="inp-bcR" step="any" value="1">
+        </div>
+        <div class="field">
+          <button class="btn-solve" id="btn-run">Çöz ve Güncelle</button>
+        </div>
+      </div>
+      <div class="warn-msg" id="warn-box"></div>
+    </section>
+
+    <!-- İstatistik Kartları -->
+    <ul class="stats">
+      <li><dl><dt>L</dt><dd id="st-L">1</dd></dl></li>
+      <li><dl><dt>T</dt><dd id="st-T">0.2</dd></dl></li>
+      <li><dl><dt>alpha</dt><dd id="st-alpha">1</dd></dl></li>
+      <li><dl><dt>r</dt><dd id="st-r">2.000000e+00</dd></dl></li>
+      <li><dl><dt>nx</dt><dd id="st-nx">40</dd></dl></li>
+      <li><dl><dt>nt</dt><dd id="st-nt">80</dd></dl></li>
+      <li><dl><dt>dx</dt><dd id="st-dx">2.500000e-02</dd></dl></li>
+      <li><dl><dt>dt</dt><dd id="st-dt">2.500000e-03</dd></dl></li>
+    </ul>
+
+    <!-- Çözüm Tablosu -->
+    <section class="panel">
+      <h2 id="table-title">t = 0.2 çözümü</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>x</th>
+              <th>Sayısal</th>
+              <th>Tam</th>
+              <th>Hata</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-res"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Grafikler -->
+    <section class="panel">
+      <h2>Sayısal çözüm ve mutlak hata</h2>
+      <div class="charts-grid">
+        <div class="chart-card">
+          <h3>Sayısal çözüm</h3>
+          <div id="svg-sol-wrap"></div>
+        </div>
+        <div class="chart-card">
+          <h3 id="err-chart-title">Mutlak hata, t = 0.2</h3>
+          <div id="svg-err-wrap"></div>
+        </div>
+      </div>
+      <ul class="legend" id="legend-list">
+        <li><i class="swatch t0"></i><span id="leg-0">t = 0.000</span></li>
+        <li><i class="swatch t1"></i><span id="leg-1">t = 0.050</span></li>
+        <li><i class="swatch t2"></i><span id="leg-2">t = 0.100</span></li>
+        <li><i class="swatch t3"></i><span id="leg-3">t = 0.200</span></li>
+        <li id="leg-exact-item"><i class="swatch exact"></i>tam çözüm</li>
+      </ul>
+    </section>
+  </main>
+
+  <script>
+    // Thomas Algoritması (Üç köşegenli sistem çözücü)
+    function solveTridiagonal(lower, diag, upper, rhs) {
+      const n = rhs.length;
+      if (n === 1) return [rhs[0] / diag[0]];
+
+      const cStar = new Float64Array(n - 1);
+      const dStar = new Float64Array(n);
+
+      cStar[0] = upper[0] / diag[0];
+      dStar[0] = rhs[0] / diag[0];
+
+      for (let i = 1; i < n - 1; i++) {
+        const denom = diag[i] - lower[i - 1] * cStar[i - 1];
+        cStar[i] = upper[i] / denom;
+        dStar[i] = (rhs[i] - lower[i - 1] * dStar[i - 1]) / denom;
+      }
+
+      const lastDenom = diag[n - 1] - lower[n - 2] * cStar[n - 2];
+      dStar[n - 1] = (rhs[n - 1] - lower[n - 2] * dStar[n - 2]) / lastDenom;
+
+      const x = new Float64Array(n);
+      x[n - 1] = dStar[n - 1];
+      for (let i = n - 2; i >= 0; i--) {
+        x[i] = dStar[i] - cStar[i] * x[i + 1];
+      }
+      return x;
+    }
+
+    function evalCustomExpr(expr, x, L) {
+      const fn = new Function("x", "L", "pi", "sin", "cos", "exp", "sqrt", "abs", "return " + expr + ";");
+      return fn(x, L, Math.PI, Math.sin, Math.cos, Math.exp, Math.sqrt, Math.abs);
+    }
+
+    const presetEl = document.getElementById("preset");
+    const customBox = document.getElementById("custom-box");
+    const bcLEl = document.getElementById("inp-bcL");
+    const bcREl = document.getElementById("inp-bcR");
+
+    presetEl.addEventListener("change", () => {
+      const val = presetEl.value;
+      customBox.style.display = (val === "custom_expr") ? "flex" : "none";
+      if (val === "linear_sin") {
+        bcLEl.value = "0";
+        bcREl.value = "1";
+      } else if (val === "pure_sin" || val === "double_sin" || val === "parabola") {
+        bcLEl.value = "0";
+        bcREl.value = "0";
+      }
+      runSimulation();
+    });
+
+    function runSimulation() {
+      const warnBox = document.getElementById("warn-box");
+      warnBox.style.display = "none";
+
+      const L = parseFloat(document.getElementById("inp-L").value);
+      const T = parseFloat(document.getElementById("inp-T").value);
+      const alpha = parseFloat(document.getElementById("inp-alpha").value);
+      const nx = parseInt(document.getElementById("inp-nx").value, 10);
+      const nt = parseInt(document.getElementById("inp-nt").value, 10);
+      const bcL = parseFloat(bcLEl.value);
+      const bcR = parseFloat(bcREl.value);
+      const mode = presetEl.value;
+      const customExpr = document.getElementById("custom-init").value;
+
+      if (!(L > 0 && T > 0 && alpha > 0 && nx >= 4 && nt >= 4)) {
+        warnBox.textContent = "Lütfen L, T, alpha için pozitif değerler; nx ve nt için en az 4 giriniz.";
+        warnBox.style.display = "block";
+        return;
+      }
+
+      const dx = L / nx;
+      const dt = T / nt;
+      const r = alpha * dt / (2.0 * dx * dx);
+
+      const x = new Float64Array(nx + 1);
+      for (let i = 0; i <= nx; i++) x[i] = i * dx;
+
+      // Başlangıç koşulu ve varsa analitik tam çözüm
+      let hasExact = false;
+      let descHtml = "";
+      const u = Array.from({ length: nt + 1 }, () => new Float64Array(nx + 1));
+
+      try {
+        for (let i = 0; i <= nx; i++) {
+          const xi = x[i];
+          if (mode === "linear_sin") {
+            u[0][i] = Math.sin(Math.PI * xi / L) + (xi / L);
+          } else if (mode === "pure_sin") {
+            u[0][i] = Math.sin(Math.PI * xi / L);
+          } else if (mode === "double_sin") {
+            u[0][i] = Math.sin(2.0 * Math.PI * xi / L);
+          } else if (mode === "parabola") {
+            u[0][i] = 4.0 * xi * (L - xi) / (L * L);
+          } else {
+            u[0][i] = evalCustomExpr(customExpr, xi, L);
+          }
+        }
+      } catch (err) {
+        warnBox.textContent = "Özel formül hatası: " + err.message;
+        warnBox.style.display = "block";
+        return;
+      }
+
+      u[0][0] = bcL;
+      u[0][nx] = bcR;
+
+      // Tam çözüm kontrolü (sınır koşulları analitik formülle uyumluysa)
+      if (mode === "linear_sin" && Math.abs(bcL - 0) < 1e-12 && Math.abs(bcR - 1) < 1e-12) {
+        hasExact = true;
+        descHtml = `u(x, t) = e<sup>−(π/L)²αt</sup> sin(πx/L) + x/L. Sol sınır ${bcL}, sağ sınır ${bcR}.`;
+      } else if (mode === "pure_sin" && Math.abs(bcL) < 1e-12 && Math.abs(bcR) < 1e-12) {
+        hasExact = true;
+        descHtml = `u(x, t) = e<sup>−(π/L)²αt</sup> sin(πx/L). Sol sınır ${bcL}, sağ sınır ${bcR}.`;
+      } else if (mode === "double_sin" && Math.abs(bcL) < 1e-12 && Math.abs(bcR) < 1e-12) {
+        hasExact = true;
+        descHtml = `u(x, t) = e<sup>−(2π/L)²αt</sup> sin(2πx/L). Sol sınır ${bcL}, sağ sınır ${bcR}.`;
+      } else {
+        hasExact = false;
+        descHtml = `Sayısal Crank–Nicolson çözümü (Sol sınır: ${bcL}, Sağ sınır: ${bcR}). Bu özel seçim için kapalı tam çözüm tanımlı değil.`;
+      }
+      document.getElementById("eq-desc").innerHTML = descHtml;
+
+      // Matris köşegenleri
+      const m = nx - 1;
+      const lower = new Float64Array(m - 1).fill(-r);
+      const diag = new Float64Array(m).fill(1.0 + 2.0 * r);
+      const upper = new Float64Array(m - 1).fill(-r);
+
+      // Zaman adımları
+      for (let n = 0; n < nt; n++) {
+        u[n + 1][0] = bcL;
+        u[n + 1][nx] = bcR;
+
+        const rhs = new Float64Array(m);
+        for (let i = 1; i <= m; i++) {
+          rhs[i - 1] = r * u[n][i - 1] + (1.0 - 2.0 * r) * u[n][i] + r * u[n][i + 1];
+        }
+        rhs[0] += r * bcL;
+        rhs[m - 1] += r * bcR;
+
+        const nextInner = solveTridiagonal(lower, diag, upper, rhs);
+        for (let i = 1; i <= m; i++) {
+          u[n + 1][i] = nextInner[i - 1];
+        }
+      }
+
+      // Tam çözüm ve hata hesabı
+      const exactFinal = new Float64Array(nx + 1);
+      const errors = new Float64Array(nx + 1);
+      let maxError = 0.0;
+
+      for (let i = 0; i <= nx; i++) {
+        const xi = x[i];
+        if (hasExact) {
+          if (mode === "linear_sin") {
+            exactFinal[i] = Math.exp(-Math.pow(Math.PI / L, 2) * alpha * T) * Math.sin(Math.PI * xi / L) + (xi / L);
+          } else if (mode === "pure_sin") {
+            exactFinal[i] = Math.exp(-Math.pow(Math.PI / L, 2) * alpha * T) * Math.sin(Math.PI * xi / L);
+          } else if (mode === "double_sin") {
+            exactFinal[i] = Math.exp(-Math.pow(2 * Math.PI / L, 2) * alpha * T) * Math.sin(2 * Math.PI * xi / L);
+          }
+          errors[i] = Math.abs(u[nt][i] - exactFinal[i]);
+          if (errors[i] > maxError) maxError = errors[i];
+        } else {
+          exactFinal[i] = NaN;
+          errors[i] = 0;
+        }
+      }
+
+      // İstatistikleri güncelle
+      document.getElementById("st-L").textContent = L;
+      document.getElementById("st-T").textContent = T;
+      document.getElementById("st-alpha").textContent = alpha;
+      document.getElementById("st-r").textContent = r.toExponential(6);
+      document.getElementById("st-nx").textContent = nx;
+      document.getElementById("st-nt").textContent = nt;
+      document.getElementById("st-dx").textContent = dx.toExponential(6);
+      document.getElementById("st-dt").textContent = dt.toExponential(6);
+
+      document.getElementById("err-label").textContent = `En büyük mutlak hata, t = ${T}`;
+      document.getElementById("max-err-val").textContent = hasExact ? maxError.toExponential(6) : "Tam çözüm yok";
+      document.getElementById("table-title").textContent = `t = ${T} çözümü`;
+      document.getElementById("err-chart-title").textContent = `Mutlak hata, t = ${T}`;
+
+      // Tabloyu oluştur (yaklaşık 11 örnek nokta)
+      const tbody = document.getElementById("tbody-res");
+      tbody.innerHTML = "";
+      const stride = Math.max(1, Math.floor(nx / 10));
+      for (let i = 0; i <= nx; i += stride) {
+        const tr = document.createElement("tr");
+        const errText = hasExact ? errors[i].toExponential(6) : "—";
+        const exactText = hasExact ? exactFinal[i].toExponential(6) : "—";
+        const errClass = (!hasExact || errors[i] === 0) ? "zero" : "err";
+        tr.innerHTML = `
+          <td>${x[i].toFixed(4)}</td>
+          <td>${u[nt][i].toExponential(6)}</td>
+          <td>${exactText}</td>
+          <td class="${errClass}">${errText}</td>
+        `;
+        tbody.appendChild(tr);
+      }
+
+      // 4 zaman dilimi seçimi
+      const stepIndices = [
+        0,
+        Math.round(nt * 0.25),
+        Math.round(nt * 0.50),
+        nt
+      ];
+      const colors = ["#2563eb", "#ea580c", "#16a34a", "#dc2626"];
+      stepIndices.forEach((st, idx) => {
+        document.getElementById(`leg-${idx}`).textContent = `t = ${(st * dt).toFixed(3)}`;
+      });
+      document.getElementById("leg-exact-item").style.display = hasExact ? "flex" : "none";
+
+      renderSolutionSvg(x, u, stepIndices, colors, hasExact ? exactFinal : null, L);
+      renderErrorSvg(x, errors, maxError, L, hasExact);
+    }
+
+    function renderSolutionSvg(x, u, steps, colors, exactFinal, L) {
+      const w = 440, h = 290;
+      const padL = 50, padR = 16, padT = 18, padB = 34;
+      const plotW = w - padL - padR;
+      const plotH = h - padT - padB;
+
+      let yMin = Infinity, yMax = -Infinity;
+      for (const s of steps) {
+        for (let i = 0; i < x.length; i++) {
+          if (u[s][i] < yMin) yMin = u[s][i];
+          if (u[s][i] > yMax) yMax = u[s][i];
+        }
+      }
+      if (Math.abs(yMax - yMin) < 1e-9) { yMin -= 0.5; yMax += 0.5; }
+      const margin = (yMax - yMin) * 0.08;
+      yMin -= margin;
+      yMax += margin;
+
+      const mapX = xv => padL + (xv / L) * plotW;
+      const mapY = yv => padT + plotH - ((yv - yMin) / (yMax - yMin)) * plotH;
+
+      let svg = `<svg viewBox="0 0 ${w} ${h}" width="100%" xmlns="http://www.w3.org/2000/svg">`;
+      svg += `<rect x="0" y="0" width="${w}" height="${h}" rx="6" fill="#ffffff"/>`;
+
+      for (let k = 0; k <= 5; k++) {
+        const yv = yMin + (yMax - yMin) * (k / 5);
+        const py = mapY(yv);
+        svg += `<line x1="${padL}" y1="${py.toFixed(1)}" x2="${w - padR}" y2="${py.toFixed(1)}" stroke="#e2e8f0"/>`;
+        svg += `<text x="${padL - 6}" y="${(py + 3.5).toFixed(1)}" font-size="10" fill="#64748b" text-anchor="end">${yv.toFixed(2)}</text>`;
+
+        const xv = L * (k / 5);
+        const px = mapX(xv);
+        svg += `<line x1="${px.toFixed(1)}" y1="${padT}" x2="${px.toFixed(1)}" y2="${padT + plotH}" stroke="#e2e8f0"/>`;
+        svg += `<text x="${px.toFixed(1)}" y="${padT + plotH + 16}" font-size="10" fill="#64748b" text-anchor="middle">${xv.toFixed(2)}</text>`;
+      }
+
+      svg += `<rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="none" stroke="#94a3b8"/>`;
+
+      steps.forEach((s, idx) => {
+        let pts = "";
+        for (let i = 0; i < x.length; i++) {
+          pts += `${mapX(x[i]).toFixed(2)},${mapY(u[s][i]).toFixed(2)} `;
+        }
+        svg += `<polyline fill="none" stroke="${colors[idx]}" stroke-width="2.1" points="${pts.trim()}"/>`;
+      });
+
+      if (exactFinal) {
+        let ePts = "";
+        for (let i = 0; i < x.length; i++) {
+          ePts += `${mapX(x[i]).toFixed(2)},${mapY(exactFinal[i]).toFixed(2)} `;
+        }
+        svg += `<polyline fill="none" stroke="#0f172a" stroke-width="1.8" stroke-dasharray="5,4" points="${ePts.trim()}"/>`;
+      }
+
+      svg += `</svg>`;
+      document.getElementById("svg-sol-wrap").innerHTML = svg;
+    }
+
+    function renderErrorSvg(x, errors, maxError, L, hasExact) {
+      const w = 440, h = 290;
+      const padL = 62, padR = 16, padT = 18, padB = 34;
+      const plotW = w - padL - padR;
+      const plotH = h - padT - padB;
+
+      let svg = `<svg viewBox="0 0 ${w} ${h}" width="100%" xmlns="http://www.w3.org/2000/svg">`;
+      svg += `<rect x="0" y="0" width="${w}" height="${h}" rx="6" fill="#ffffff"/>`;
+
+      if (!hasExact) {
+        svg += `<text x="${w / 2}" y="${h / 2}" font-size="12" fill="#64748b" text-anchor="middle">Bu özel başlangıç koşulu için analitik tam çözüm tanımlı değil</text></svg>`;
+        document.getElementById("svg-err-wrap").innerHTML = svg;
+        return;
+      }
+
+      const yMax = Math.max(maxError * 1.15, 1e-14);
+      const mapX = xv => padL + (xv / L) * plotW;
+      const mapY = yv => padT + plotH - (yv / yMax) * plotH;
+
+      for (let k = 0; k <= 4; k++) {
+        const yv = yMax * (k / 4);
+        const py = mapY(yv);
+        svg += `<line x1="${padL}" y1="${py.toFixed(1)}" x2="${w - padR}" y2="${py.toFixed(1)}" stroke="#e2e8f0"/>`;
+        svg += `<text x="${padL - 6}" y="${(py + 3.5).toFixed(1)}" font-size="9.5" fill="#64748b" text-anchor="end">${yv.toExponential(1)}</text>`;
+      }
+      for (let k = 0; k <= 5; k++) {
+        const xv = L * (k / 5);
+        const px = mapX(xv);
+        svg += `<line x1="${px.toFixed(1)}" y1="${padT}" x2="${px.toFixed(1)}" y2="${padT + plotH}" stroke="#e2e8f0"/>`;
+        svg += `<text x="${px.toFixed(1)}" y="${padT + plotH + 16}" font-size="10" fill="#64748b" text-anchor="middle">${xv.toFixed(2)}</text>`;
+      }
+
+      svg += `<rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" fill="none" stroke="#94a3b8"/>`;
+
+      let linePts = "";
+      let areaPts = `${mapX(0).toFixed(2)},${mapY(0).toFixed(2)} `;
+      for (let i = 0; i < x.length; i++) {
+        const pt = `${mapX(x[i]).toFixed(2)},${mapY(errors[i]).toFixed(2)}`;
+        linePts += pt + " ";
+        areaPts += pt + " ";
+      }
+      areaPts += `${mapX(L).toFixed(2)},${mapY(0).toFixed(2)}`;
+
+      svg += `<polygon fill="rgba(220, 38, 38, 0.12)" points="${areaPts.trim()}"/>`;
+      svg += `<polyline fill="none" stroke="#dc2626" stroke-width="2.2" points="${linePts.trim()}"/>`;
+      svg += `</svg>`;
+      document.getElementById("svg-err-wrap").innerHTML = svg;
+    }
+
+    document.getElementById("btn-run").addEventListener("click", runSimulation);
+    window.addEventListener("DOMContentLoaded", runSimulation);
+  </script>
+</body>
+</html>
